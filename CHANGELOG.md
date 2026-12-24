@@ -1,3 +1,10 @@
+## [2.1.1](https://github.com/alpha-sow/flutter_makefile/compare/v2.1.0...v2.1.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **init:** add missing semantic-release dependencies ([533bc68](https://github.com/alpha-sow/flutter_makefile/commit/533bc683c516678b272a1d25f9269c246a695b2b))
+
 # [2.1.0](https://github.com/alpha-sow/flutter_makefile/compare/v2.0.2...v2.1.0) (2026-12-24)
 
 
