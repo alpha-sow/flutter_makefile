@@ -179,6 +179,7 @@ void main() {
           final result = await commandRunner.run([
             '--verbose',
             'init',
+            'flutter_app',
             '--force',
             '--output',
             tempDir.path,
@@ -189,8 +190,12 @@ void main() {
           verify(() => logger.detail('  Top level options:')).called(1);
           verify(() => logger.detail('  - verbose: true')).called(1);
           verify(() => logger.detail('  Command: init')).called(1);
-          verify(() => logger.detail('    Command options:')).called(1);
+          verify(() => logger.detail('  Command: flutter_app')).called(1);
+          verify(() => logger.detail('    Command options:')).called(2);
           verify(() => logger.detail('    - force: true')).called(1);
+          verify(
+            () => logger.detail('    - output: ${tempDir.path}'),
+          ).called(1);
         } finally {
           if (tempDir.existsSync()) {
             await tempDir.delete(recursive: true);

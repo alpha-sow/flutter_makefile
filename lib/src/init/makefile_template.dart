@@ -227,4 +227,41 @@ deploy-dry-run: ## Validate package before publishing
 
 deploy: ## Publish package to pub.dev
 \t\$(FLUTTER) pub publish
+
+# ====================================================================================================
+# HELP
+# ====================================================================================================
+
+.PHONY: help
+
+help:
+\t@echo "Available targets:"
+\t@echo "  help                       Show this help message"
+\t@echo "  clean                      Clean Flutter build artifacts"
+\t@echo "  get                        Get Flutter dependencies"
+\t@echo "  pod-install                Install iOS pods"
+\t@echo "  upgrade                    Upgrade Flutter dependencies (--major-versions)"
+\t@echo "  run                        Run the Flutter app (FLAVOR, TARGET)"
+\t@echo "  build-runner               Run build_runner build"
+\t@echo "  build-runner-watch         Run build_runner watch"
+\t@echo "  gen-assets                 Generate assets with FlutterGen"
+\t@echo "  test                       Run Flutter tests"
+\t@echo "  test-coverage              Run tests and generate HTML coverage report"
+\t@echo "  icon-launcher              Generate launcher icons (ICON_CONFIG)"
+\t@echo "  splash-screen              Generate native splash screen (SPLASH_CONFIG)"
+\t@echo "  intl-utils                 Generate localization files"
+\t@echo "  purge-unused-l10n          Remove unused localization keys"
+\t@echo "  npm-install                Install npm dependencies"
+\t@echo "  release                    Run semantic-release"
+\t@echo "  release-dry                Dry run semantic-release"
+\t@echo "  build-aab                  Build Android App Bundle (FLAVOR, TARGET)"
+\t@echo "  build-apk                  Build Android APK (FLAVOR, TARGET)"
+\t@echo "  build-ipa                  Build iOS IPA (FLAVOR, TARGET, EXPORT_OPTIONS_PLIST)"
+\t@echo "  upload-apk-to-appdistrib   Upload APK to Firebase App Distribution"
+\t@echo "  upload-aab-to-appdistrib   Upload AAB to Firebase App Distribution"
+\t@echo "  upload-aab-to-playstore    Upload AAB to Google Play Store"
+\t@echo "  upload-ipa-to-appdistrib   Upload IPA to Firebase App Distribution"
+\t@echo "  upload-ipa-to-testflight   Upload IPA to TestFlight"
+\t@echo "  deploy-dry-run             Validate package before publishing"
+\t@echo "  deploy                     Publish package to pub.dev"
 ''';

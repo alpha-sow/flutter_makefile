@@ -4,23 +4,29 @@ This directory contains templates used by the `flutter_makefile init` command.
 
 ## Files
 
-- **makefile_template.dart** - Contains the Makefile template for Flutter projects
+- **makefile_template.dart** - Contains the Makefile template for Flutter projects (`init flutter_app`)
+- **dart_cli_makefile_template.dart** - Contains the Makefile template for pure Dart CLI projects (`init dart_cli`)
 - **package_json_template.dart** - Contains the package.json template for semantic-release
+- **releaserc_template.dart** - Contains the `.releaserc.json` template
+- **update_version_template.dart** - Contains the `scripts/update_version.sh` template
 
 ## Usage
 
 When a user runs:
 
 ```bash
-flutter_makefile init --app-name my_app
+flutter_makefile init flutter_app --app-name my_app
 ```
 
-The `InitCommand` will:
-1. Read the `makefileTemplate` from `makefile_template.dart`
-2. Read the `packageJsonTemplate` from `package_json_template.dart`
-3. Write both files to the user's current directory (or specified output directory)
-4. Replace `{{APP_NAME}}` placeholder in package.json with the actual app name
-5. Display success message and next steps
+`InitFlutterAppCommand` writes `Makefile`, `package.json` (with `{{APP_NAME}}` substituted), `.releaserc.json`, and `scripts/update_version.sh`.
+
+When a user runs:
+
+```bash
+flutter_makefile init dart_cli --app-name my_tool
+```
+
+`InitDartCliCommand` validates `my_tool` as a Dart package/entrypoint name and writes only `Makefile` with `TARGET ?= bin/my_tool.dart`.
 
 ## Templates
 

@@ -9,7 +9,7 @@ import 'package:pub_updater/pub_updater.dart';
 const executableName = 'flutter_makefile';
 const packageName = 'flutter_makefile';
 const description =
-    'A CLI tool to generate Makefile and package.json for Flutter projects.';
+    'A CLI tool to generate Makefiles for Flutter and Dart CLI projects.';
 
 /// {@template flutter_makefile_command_runner}
 /// A [CommandRunner] for the CLI.
@@ -93,8 +93,8 @@ class FlutterMakefileCommandRunner extends CompletionCommandRunner<int> {
         _logger.detail('  - $option: ${topLevelResults[option]}');
       }
     }
-    if (topLevelResults.command != null) {
-      final commandResult = topLevelResults.command!;
+    var commandResult = topLevelResults.command;
+    while (commandResult != null) {
       _logger
         ..detail('  Command: ${commandResult.name}')
         ..detail('    Command options:');
@@ -103,6 +103,7 @@ class FlutterMakefileCommandRunner extends CompletionCommandRunner<int> {
           _logger.detail('    - $option: ${commandResult[option]}');
         }
       }
+      commandResult = commandResult.command;
     }
 
     // Run the command or show version
