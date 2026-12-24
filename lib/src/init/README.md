@@ -66,7 +66,7 @@ The package.json is configured to use conventional commits:
 
 1. Edit the `makefileTemplate` constant in `makefile_template.dart`
 2. Ensure proper escaping of special characters
-3. Use `\t` for tab indentation (required by Makefiles)
+3. Use `\t` for tab indentation (required by Makefile syntax)
 4. Test the generated Makefile works correctly
 
 ### Updating Package.json Template

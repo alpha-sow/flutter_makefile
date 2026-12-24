@@ -5,7 +5,7 @@
 [![style: very good analysis][very_good_analysis_badge]][very_good_analysis_link]
 [![License: MIT][license_badge]][license_link]
 
-A CLI tool to generate **Makefiles** for Flutter applications (`flutter_app`) and pure Dart CLI projects (`dart_cli`).
+A CLI tool to generate a **Makefile** for Flutter applications (`flutter_app`) and pure Dart CLI projects (`dart_cli`).
 
 ---
 
