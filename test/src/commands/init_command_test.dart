@@ -66,8 +66,11 @@ void main() {
         final makefilePath = path.join(tempDir.path, 'Makefile');
         final packageJsonPath = path.join(tempDir.path, 'package.json');
         final releasercPath = path.join(tempDir.path, '.releaserc.json');
-        final updateVersionPath =
-            path.join(tempDir.path, 'scripts', 'update_version.sh');
+        final updateVersionPath = path.join(
+          tempDir.path,
+          'scripts',
+          'update_version.sh',
+        );
 
         final makefileFile = File(makefilePath);
         final packageJsonFile = File(packageJsonPath);
@@ -93,8 +96,7 @@ void main() {
       try {
         // Create a dummy Makefile
         final makefilePath = path.join(tempDir.path, 'Makefile');
-        final makefileFile = File(makefilePath);
-        makefileFile.writeAsStringSync('test content');
+        File(makefilePath).writeAsStringSync('test content');
 
         final result = await initCommand.run();
 

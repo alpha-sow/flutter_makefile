@@ -1,13 +1,12 @@
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
+import 'package:flutter_makefile/src/init/makefile_template.dart';
+import 'package:flutter_makefile/src/init/package_json_template.dart';
+import 'package:flutter_makefile/src/init/releaserc_template.dart';
+import 'package:flutter_makefile/src/init/update_version_template.dart';
 import 'package:mason_logger/mason_logger.dart';
 import 'package:path/path.dart' as path;
-
-import '../init/makefile_template.dart';
-import '../init/package_json_template.dart';
-import '../init/releaserc_template.dart';
-import '../init/update_version_template.dart';
 
 /// {@template init_command}
 ///
@@ -16,7 +15,7 @@ import '../init/update_version_template.dart';
 /// {@endtemplate}
 class InitCommand extends Command<int> {
   /// {@macro init_command}
-  InitCommand({required Logger logger}) : _logger = logger {
+  InitCommand({required this._logger}) {
     argParser
       ..addOption(
         'output',

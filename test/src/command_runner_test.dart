@@ -172,19 +172,30 @@ void main() {
       });
 
       test('enables verbose logging for sub commands', () async {
-        final result = await commandRunner.run([
-          '--verbose',
-          'init',
-          '--force',
-        ]);
-        expect(result, equals(ExitCode.success.code));
+        final tempDir = await Directory.systemTemp.createTemp(
+          'command_runner_test_',
+        );
+        try {
+          final result = await commandRunner.run([
+            '--verbose',
+            'init',
+            '--force',
+            '--output',
+            tempDir.path,
+          ]);
+          expect(result, equals(ExitCode.success.code));
 
-        verify(() => logger.detail('Argument information:')).called(1);
-        verify(() => logger.detail('  Top level options:')).called(1);
-        verify(() => logger.detail('  - verbose: true')).called(1);
-        verify(() => logger.detail('  Command: init')).called(1);
-        verify(() => logger.detail('    Command options:')).called(1);
-        verify(() => logger.detail('    - force: true')).called(1);
+          verify(() => logger.detail('Argument information:')).called(1);
+          verify(() => logger.detail('  Top level options:')).called(1);
+          verify(() => logger.detail('  - verbose: true')).called(1);
+          verify(() => logger.detail('  Command: init')).called(1);
+          verify(() => logger.detail('    Command options:')).called(1);
+          verify(() => logger.detail('    - force: true')).called(1);
+        } finally {
+          if (tempDir.existsSync()) {
+            await tempDir.delete(recursive: true);
+          }
+        }
       });
     });
   });
