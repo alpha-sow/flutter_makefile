@@ -1,3 +1,11 @@
+## [2.0.1](https://github.com/alpha-sow/flutter_makefile/compare/v2.0.0...v2.0.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **init:** add missing release scripts for both profiles ([c5cc9ba](https://github.com/alpha-sow/flutter_makefile/commit/c5cc9baf199740fa30e231bb8abeb289dd0197f2))
+* **version:** sync generated version with pubspec ([91c79f5](https://github.com/alpha-sow/flutter_makefile/commit/91c79f569c6c0497a686e542cef681266a1942a7))
+
 # [2.0.0](https://github.com/alpha-sow/flutter_makefile/compare/v1.0.2...v2.0.0) (2026-12-24)
 
 

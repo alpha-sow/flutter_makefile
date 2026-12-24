@@ -207,7 +207,7 @@ $ open coverage/index.html
 
 ---
 
-[version_badge]: https://img.shields.io/badge/version-2.0.0-blue.svg
+[version_badge]: https://img.shields.io/badge/version-2.0.1-blue.svg
 [coverage_badge]: coverage_badge.svg
 [license_badge]: https://img.shields.io/badge/license-MIT-blue.svg
 [license_link]: https://opensource.org/licenses/MIT
