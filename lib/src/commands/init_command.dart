@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
@@ -140,6 +141,89 @@ abstract class _InitProfileCommand extends Command<int> {
 
     _logger.warn('');
   }
+
+  /// Prépare `package.json` avant toute écriture disque afin de rejeter un
+  /// manifeste invalide sans modifier le projet.
+  ({String? content, String summary, bool created, String? error})
+  _preparePackageJson(File packageJsonFile, {required String appDescription}) {
+    if (!packageJsonFile.existsSync()) {
+      final content = packageJsonTemplate
+          .replaceAll('{{APP_NAME}}', appName)
+          .replaceAll('{{APP_VERSION}}', '1.0.0')
+          .replaceAll('{{APP_DESCRIPTION}}', appDescription);
+      return (
+        content: content,
+        summary: 'package.json',
+        created: true,
+        error: null,
+      );
+    }
+
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(packageJsonFile.readAsStringSync());
+    } on FormatException catch (e) {
+      return (
+        content: null,
+        summary: 'package.json',
+        created: false,
+        error: 'Invalid JSON in ${packageJsonFile.path}: ${e.message}',
+      );
+    }
+
+    if (decoded is! Map<String, dynamic>) {
+      return (
+        content: null,
+        summary: 'package.json',
+        created: false,
+        error: 'Invalid ${packageJsonFile.path}: root must be a JSON object.',
+      );
+    }
+
+    final Map<String, dynamic> scripts;
+    if (!decoded.containsKey('scripts')) {
+      scripts = <String, dynamic>{};
+      decoded['scripts'] = scripts;
+    } else {
+      final rawScripts = decoded['scripts'];
+      if (rawScripts is! Map<String, dynamic>) {
+        return (
+          content: null,
+          summary: 'package.json',
+          created: false,
+          error:
+              'Invalid ${packageJsonFile.path}: '
+              '"scripts" must be a JSON object.',
+        );
+      }
+      scripts = rawScripts;
+    }
+
+    final addedScripts = <String>[];
+    for (final entry in packageJsonReleaseScripts.entries) {
+      if (!scripts.containsKey(entry.key)) {
+        scripts[entry.key] = entry.value;
+        addedScripts.add(entry.key);
+      }
+    }
+
+    if (addedScripts.isEmpty) {
+      return (
+        content: null,
+        summary: 'package.json (unchanged)',
+        created: false,
+        error: null,
+      );
+    }
+
+    final encoded = '${const JsonEncoder.withIndent('  ').convert(decoded)}\n';
+    return (
+      content: encoded,
+      summary: 'package.json (added scripts: ${addedScripts.join(', ')})',
+      created: false,
+      error: null,
+    );
+  }
 }
 
 /// {@template init_flutter_app_command}
@@ -179,7 +263,6 @@ class InitFlutterAppCommand extends _InitProfileCommand {
 
     if (_hasCollision([
       (label: 'Makefile', file: makefileFile),
-      (label: 'package.json', file: packageJsonFile),
       (label: '.releaserc.json', file: releasercFile),
       (label: 'update_version.sh', file: updateVersionFile),
     ])) {
@@ -187,6 +270,15 @@ class InitFlutterAppCommand extends _InitProfileCommand {
     }
 
     try {
+      final packageJsonPlan = _preparePackageJson(
+        packageJsonFile,
+        appDescription: 'Flutter mobile application',
+      );
+      if (packageJsonPlan.error != null) {
+        _logger.err(packageJsonPlan.error);
+        return ExitCode.data.code;
+      }
+
       final dir = Directory(outputDir);
       if (!dir.existsSync()) {
         dir.createSync(recursive: true);
@@ -201,11 +293,9 @@ class InitFlutterAppCommand extends _InitProfileCommand {
 
       makefileFile.writeAsStringSync(makefileTemplate);
 
-      final packageJsonContent = packageJsonTemplate
-          .replaceAll('{{APP_NAME}}', appName)
-          .replaceAll('{{APP_VERSION}}', '1.0.0')
-          .replaceAll('{{APP_DESCRIPTION}}', 'Flutter mobile application');
-      packageJsonFile.writeAsStringSync(packageJsonContent);
+      if (packageJsonPlan.content case final packageJsonContent?) {
+        packageJsonFile.writeAsStringSync(packageJsonContent);
+      }
 
       releasercFile.writeAsStringSync(releasercTemplate);
 
@@ -217,34 +307,34 @@ class InitFlutterAppCommand extends _InitProfileCommand {
       await Future<void>.delayed(const Duration(milliseconds: 500));
       progress.complete('Generated project files');
 
+      final nextSteps = [
+        'Run ${lightCyan.wrap('make help')} to list available commands',
+        if (packageJsonPlan.created)
+          'Install npm dependencies: ${lightCyan.wrap('make npm-install')}',
+        'Customize the configuration variables in the Makefile',
+        'Update repository URL in package.json',
+        'Run ${lightCyan.wrap('make run')} to test your app',
+        'Run ${lightCyan.wrap('make build-apk')} to build your app',
+        'Use ${lightCyan.wrap('make release')} for automated versioning',
+      ];
+
       _logger
         ..info('')
         ..success('${lightGreen.wrap('✓')} Files created successfully!')
         ..info('')
         ..info('${styleBold.wrap('Generated files:')}')
         ..info('  ${lightCyan.wrap('✓')} Makefile')
-        ..info('  ${lightCyan.wrap('✓')} package.json')
+        ..info('  ${lightCyan.wrap('✓')} ${packageJsonPlan.summary}')
         ..info('  ${lightCyan.wrap('✓')} .releaserc.json')
         ..info('  ${lightCyan.wrap('✓')} scripts/update_version.sh')
         ..info('')
-        ..info('${styleBold.wrap('Next steps:')}')
-        ..info(
-          '  1. Run ${lightCyan.wrap('make help')} to list available commands',
-        )
-        ..info(
-          '  2. Install npm dependencies: '
-          '${lightCyan.wrap('make npm-install')}',
-        )
-        ..info('  3. Customize the configuration variables in the Makefile')
-        ..info('  4. Update repository URL in package.json')
-        ..info('  5. Run ${lightCyan.wrap('make run')} to test your app')
-        ..info(
-          '  6. Run ${lightCyan.wrap('make build-apk')} to build your app',
-        )
-        ..info(
-          '  7. Use ${lightCyan.wrap('make release')} for automated versioning',
-        )
-        ..info('');
+        ..info('${styleBold.wrap('Next steps:')}');
+
+      for (var i = 0; i < nextSteps.length; i++) {
+        _logger.info('  ${i + 1}. ${nextSteps[i]}');
+      }
+
+      _logger.info('');
 
       return ExitCode.success.code;
     } on Exception catch (e) {
@@ -292,13 +382,24 @@ class InitDartCliCommand extends _InitProfileCommand {
     await _checkMakeInstallation();
 
     final makefilePath = path.join(outputDir, 'Makefile');
+    final packageJsonPath = path.join(outputDir, 'package.json');
     final makefileFile = File(makefilePath);
+    final packageJsonFile = File(packageJsonPath);
 
     if (_hasCollision([(label: 'Makefile', file: makefileFile)])) {
       return ExitCode.usage.code;
     }
 
     try {
+      final packageJsonPlan = _preparePackageJson(
+        packageJsonFile,
+        appDescription: 'Dart CLI application',
+      );
+      if (packageJsonPlan.error != null) {
+        _logger.err(packageJsonPlan.error);
+        return ExitCode.data.code;
+      }
+
       final dir = Directory(outputDir);
       if (!dir.existsSync()) {
         dir.createSync(recursive: true);
@@ -312,6 +413,10 @@ class InitDartCliCommand extends _InitProfileCommand {
       );
       makefileFile.writeAsStringSync(makefileContent);
 
+      if (packageJsonPlan.content case final packageJsonContent?) {
+        packageJsonFile.writeAsStringSync(packageJsonContent);
+      }
+
       await Future<void>.delayed(const Duration(milliseconds: 500));
       progress.complete('Generated project files');
 
@@ -321,6 +426,7 @@ class InitDartCliCommand extends _InitProfileCommand {
         ..info('')
         ..info('${styleBold.wrap('Generated files:')}')
         ..info('  ${lightCyan.wrap('✓')} Makefile')
+        ..info('  ${lightCyan.wrap('✓')} ${packageJsonPlan.summary}')
         ..info('')
         ..info('${styleBold.wrap('Next steps:')}')
         ..info(
@@ -333,8 +439,16 @@ class InitDartCliCommand extends _InitProfileCommand {
           '  3. Run ${lightCyan.wrap('make run')} to execute '
           'bin/$appName.dart',
         )
-        ..info('  4. Run ${lightCyan.wrap('make test')} to run your tests')
-        ..info('');
+        ..info('  4. Run ${lightCyan.wrap('make test')} to run your tests');
+
+      if (packageJsonPlan.created) {
+        _logger.info(
+          '  5. Run ${lightCyan.wrap('make npm-install')} to install '
+          'semantic-release dependencies',
+        );
+      }
+
+      _logger.info('');
 
       return ExitCode.success.code;
     } on Exception catch (e) {

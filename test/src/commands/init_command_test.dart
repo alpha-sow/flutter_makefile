@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
@@ -167,8 +168,26 @@ void main() {
           expect(makefile, contains('build-apk:'));
           expect(makefile, contains('release:'));
 
+          final packageJson =
+              jsonDecode(packageJsonFile.readAsStringSync())
+                  as Map<String, dynamic>;
+          expect(packageJson['name'], equals('app'));
+          expect(packageJson['version'], equals('1.0.0'));
+          expect(
+            packageJson['description'],
+            equals('Flutter mobile application'),
+          );
+          expect(
+            packageJson['scripts'],
+            equals({
+              'release': 'semantic-release --no-ci',
+              'release:dry': 'semantic-release --dry-run --no-ci',
+            }),
+          );
+
           final firstStep = infoLogs.firstWhere((line) => line.contains('1. '));
           expect(firstStep, contains('make help'));
+          expect(infoLogs.join('\n'), contains('make npm-install'));
         },
       );
 
@@ -224,21 +243,257 @@ void main() {
         },
       );
 
-      test('overwrites all 4 files with --force', () async {
-        final makefileFile = File(path.join(tempDir.path, 'Makefile'))
-          ..writeAsStringSync('old');
+      test(
+        'overwrites Makefile, .releaserc.json and update_version.sh with '
+        '--force while preserving package.json',
+        () async {
+          final makefileFile = File(path.join(tempDir.path, 'Makefile'))
+            ..writeAsStringSync('old');
+          final releasercFile = File(path.join(tempDir.path, '.releaserc.json'))
+            ..writeAsStringSync('old releaserc');
+          final scriptsDir = Directory(path.join(tempDir.path, 'scripts'))
+            ..createSync(recursive: true);
+          final updateVersionFile = File(
+            path.join(scriptsDir.path, 'update_version.sh'),
+          )..writeAsStringSync('# old');
+          final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
+            ..writeAsStringSync(
+              jsonEncode({
+                'name': 'existing_flutter',
+                'private': true,
+                'scripts': {
+                  'release': 'custom-release --flag',
+                  'lint': 'flutter analyze',
+                },
+              }),
+            );
 
-        final result = await runner.run([
-          'init',
-          'flutter_app',
-          '-o',
-          tempDir.path,
-          '-f',
-        ]);
+          final result = await runner.run([
+            'init',
+            'flutter_app',
+            '-o',
+            tempDir.path,
+            '-n',
+            'ignored-name',
+            '-f',
+          ]);
 
-        expect(result, equals(ExitCode.success.code));
-        expect(makefileFile.readAsStringSync(), contains('FLUTTER ?= flutter'));
-      });
+          expect(result, equals(ExitCode.success.code));
+          expect(
+            makefileFile.readAsStringSync(),
+            contains('FLUTTER ?= flutter'),
+          );
+          expect(
+            releasercFile.readAsStringSync(),
+            isNot(equals('old releaserc')),
+          );
+          expect(
+            updateVersionFile.readAsStringSync(),
+            isNot(equals('# old')),
+          );
+          expect(
+            jsonDecode(packageJsonFile.readAsStringSync()),
+            equals({
+              'name': 'existing_flutter',
+              'private': true,
+              'scripts': {
+                'release': 'custom-release --flag',
+                'lint': 'flutter analyze',
+                'release:dry': 'semantic-release --dry-run --no-ci',
+              },
+            }),
+          );
+          expect(
+            infoLogs.join('\n'),
+            contains('package.json (added scripts: release:dry)'),
+          );
+          expect(infoLogs.join('\n'), isNot(contains('make npm-install')));
+        },
+      );
+
+      test(
+        'does not treat existing package.json as collision and adds missing '
+        'scripts without scripts key',
+        () async {
+          final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
+            ..writeAsStringSync('{"name": "existing_app", "keep": true}');
+
+          final result = await runner.run([
+            'init',
+            'flutter_app',
+            '-o',
+            tempDir.path,
+            '-n',
+            'other-app',
+          ]);
+
+          expect(result, equals(ExitCode.success.code));
+          expect(
+            File(path.join(tempDir.path, 'Makefile')).existsSync(),
+            isTrue,
+          );
+          expect(
+            File(path.join(tempDir.path, '.releaserc.json')).existsSync(),
+            isTrue,
+          );
+          expect(
+            File(
+              path.join(tempDir.path, 'scripts', 'update_version.sh'),
+            ).existsSync(),
+            isTrue,
+          );
+          final updated =
+              jsonDecode(packageJsonFile.readAsStringSync())
+                  as Map<String, dynamic>;
+          expect(
+            updated,
+            equals({
+              'name': 'existing_app',
+              'keep': true,
+              'scripts': {
+                'release': 'semantic-release --no-ci',
+                'release:dry': 'semantic-release --dry-run --no-ci',
+              },
+            }),
+          );
+          expect(updated.containsKey('devDependencies'), isFalse);
+          expect(
+            infoLogs.join('\n'),
+            contains('package.json (added scripts: release, release:dry)'),
+          );
+          expect(infoLogs.join('\n'), isNot(contains('make npm-install')));
+        },
+      );
+
+      test(
+        'does not rewrite an already complete package.json',
+        () async {
+          const originalContent =
+              '{"name":"app","scripts":'
+              '{"release":"custom","release:dry":"custom-dry"}}';
+          final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
+            ..writeAsStringSync(originalContent);
+
+          final result = await runner.run([
+            'init',
+            'flutter_app',
+            '-o',
+            tempDir.path,
+          ]);
+
+          expect(result, equals(ExitCode.success.code));
+          expect(packageJsonFile.readAsStringSync(), equals(originalContent));
+          expect(infoLogs.join('\n'), contains('package.json (unchanged)'));
+          expect(infoLogs.join('\n'), isNot(contains('make npm-install')));
+        },
+      );
+
+      for (final invalidCase in [
+        (label: 'invalid JSON', content: '{invalid'),
+        (label: 'non-object root', content: '["not", "an", "object"]'),
+        (label: 'non-object scripts array', content: '{"scripts": ["a"]}'),
+        (label: 'null scripts', content: '{"scripts": null}'),
+      ]) {
+        test(
+          'rejects ${invalidCase.label} in package.json before any write',
+          () async {
+            final packageJsonFile = File(
+              path.join(tempDir.path, 'package.json'),
+            )..writeAsStringSync(invalidCase.content);
+            final makefileFile = File(path.join(tempDir.path, 'Makefile'));
+            final releasercFile = File(
+              path.join(tempDir.path, '.releaserc.json'),
+            );
+            final updateVersionFile = File(
+              path.join(tempDir.path, 'scripts', 'update_version.sh'),
+            );
+
+            final result = await runner.run([
+              'init',
+              'flutter_app',
+              '-o',
+              tempDir.path,
+            ]);
+
+            expect(result, equals(ExitCode.data.code));
+            expect(makefileFile.existsSync(), isFalse);
+            expect(releasercFile.existsSync(), isFalse);
+            expect(updateVersionFile.existsSync(), isFalse);
+            expect(
+              packageJsonFile.readAsStringSync(),
+              equals(invalidCase.content),
+            );
+            verify(
+              () => logger.err(any(that: contains('package.json'))),
+            ).called(1);
+
+            // Même avec --force, aucun fichier existant ne doit être écrasé.
+            makefileFile.writeAsStringSync('original makefile');
+            releasercFile.writeAsStringSync('original releaserc');
+            final resultWithForce = await runner.run([
+              'init',
+              'flutter_app',
+              '-o',
+              tempDir.path,
+              '--force',
+            ]);
+
+            expect(resultWithForce, equals(ExitCode.data.code));
+            expect(
+              makefileFile.readAsStringSync(),
+              equals('original makefile'),
+            );
+            expect(
+              releasercFile.readAsStringSync(),
+              equals('original releaserc'),
+            );
+            expect(
+              packageJsonFile.readAsStringSync(),
+              equals(invalidCase.content),
+            );
+          },
+        );
+      }
+
+      for (final protectedCase in [
+        (label: 'Makefile', relativePath: ['Makefile']),
+        (
+          label: 'update_version.sh',
+          relativePath: ['scripts', 'update_version.sh'],
+        ),
+      ]) {
+        test(
+          'fails on ${protectedCase.label} collision without --force',
+          () async {
+            final protectedFile =
+                File(
+                    path.joinAll([tempDir.path, ...protectedCase.relativePath]),
+                  )
+                  ..parent.createSync(recursive: true)
+                  ..writeAsStringSync('existing');
+
+            final result = await runner.run([
+              'init',
+              'flutter_app',
+              '-o',
+              tempDir.path,
+            ]);
+
+            expect(result, equals(ExitCode.usage.code));
+            verify(
+              () => logger.err(
+                '${protectedCase.label} already exists at '
+                '${protectedFile.path}. Use --force to overwrite.',
+              ),
+            ).called(1);
+            expect(protectedFile.readAsStringSync(), equals('existing'));
+            expect(
+              File(path.join(tempDir.path, 'package.json')).existsSync(),
+              isFalse,
+            );
+          },
+        );
+      }
 
       test('creates output directory when it does not exist', () async {
         final nestedDir = path.join(tempDir.path, 'nested', 'flutter');
@@ -274,7 +529,8 @@ void main() {
 
     group('init dart_cli', () {
       test(
-        'generates only Makefile with default entrypoint bin/app.dart',
+        'generates Makefile and package.json with default entrypoint '
+        'bin/app.dart when package.json is absent',
         () async {
           final result = await runner.run([
             'init',
@@ -286,7 +542,25 @@ void main() {
           expect(result, equals(ExitCode.success.code));
 
           final entries = tempDir.listSync().map((e) => path.basename(e.path));
-          expect(entries, equals(['Makefile']));
+          expect(entries, unorderedEquals(['Makefile', 'package.json']));
+
+          final packageJson =
+              jsonDecode(
+                    File(
+                      path.join(tempDir.path, 'package.json'),
+                    ).readAsStringSync(),
+                  )
+                  as Map<String, dynamic>;
+          expect(packageJson['name'], equals('app'));
+          expect(packageJson['version'], equals('1.0.0'));
+          expect(packageJson['description'], equals('Dart CLI application'));
+          expect(
+            packageJson['scripts'],
+            equals({
+              'release': 'semantic-release --no-ci',
+              'release:dry': 'semantic-release --dry-run --no-ci',
+            }),
+          );
 
           final makefile = File(
             path.join(tempDir.path, 'Makefile'),
@@ -395,11 +669,13 @@ void main() {
 
           final firstStep = infoLogs.firstWhere((line) => line.contains('1. '));
           expect(firstStep, contains('make help'));
+          expect(infoLogs.join('\n'), contains('make npm-install'));
         },
       );
 
       test(
-        'configures TARGET with --app-name without creating Dart files',
+        'configures TARGET and package.json name with --app-name without '
+        'creating Dart files',
         () async {
           final result = await runner.run([
             'init',
@@ -415,6 +691,15 @@ void main() {
             path.join(tempDir.path, 'Makefile'),
           ).readAsStringSync();
           expect(makefile, contains('TARGET ?= bin/mon_outil.dart'));
+          final packageJson =
+              jsonDecode(
+                    File(
+                      path.join(tempDir.path, 'package.json'),
+                    ).readAsStringSync(),
+                  )
+                  as Map<String, dynamic>;
+          expect(packageJson['name'], equals('mon_outil'));
+          expect(packageJson['description'], equals('Dart CLI application'));
           expect(
             Directory(path.join(tempDir.path, 'bin')).existsSync(),
             isFalse,
@@ -470,52 +755,217 @@ void main() {
         expect(makefileFile.readAsStringSync(), equals('custom makefile'));
       });
 
-      test('ignores and preserves existing release files with and without '
-          '--force', () async {
-        final packageJson = File(path.join(tempDir.path, 'package.json'))
-          ..writeAsStringSync('{"keep": true}');
-        final releaserc = File(path.join(tempDir.path, '.releaserc.json'))
-          ..writeAsStringSync('{"keep": true}');
-        final scriptsDir = Directory(path.join(tempDir.path, 'scripts'))
-          ..createSync(recursive: true);
-        final updateVersion = File(
-          path.join(scriptsDir.path, 'update_version.sh'),
-        )..writeAsStringSync('# keep');
+      test(
+        'preserves existing non-manifest release files and adds missing '
+        'scripts when package.json has no scripts key',
+        () async {
+          final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
+            ..writeAsStringSync('{"name": "existing_cli", "keep": true}');
+          final releaserc = File(path.join(tempDir.path, '.releaserc.json'))
+            ..writeAsStringSync('{"keep": true}');
+          final scriptsDir = Directory(path.join(tempDir.path, 'scripts'))
+            ..createSync(recursive: true);
+          final updateVersion = File(
+            path.join(scriptsDir.path, 'update_version.sh'),
+          )..writeAsStringSync('# keep');
 
-        // Sans --force : aucune collision avec les fichiers de release.
-        final firstResult = await runner.run([
-          'init',
-          'dart_cli',
-          '-o',
-          tempDir.path,
-          '-n',
-          'mon_outil',
-        ]);
-        expect(firstResult, equals(ExitCode.success.code));
-        expect(packageJson.readAsStringSync(), equals('{"keep": true}'));
-        expect(releaserc.readAsStringSync(), equals('{"keep": true}'));
-        expect(updateVersion.readAsStringSync(), equals('# keep'));
+          // Sans --force : aucune collision avec les fichiers de release.
+          final firstResult = await runner.run([
+            'init',
+            'dart_cli',
+            '-o',
+            tempDir.path,
+            '-n',
+            'mon_outil',
+          ]);
+          expect(firstResult, equals(ExitCode.success.code));
+          final updated =
+              jsonDecode(packageJsonFile.readAsStringSync())
+                  as Map<String, dynamic>;
+          expect(
+            updated,
+            equals({
+              'name': 'existing_cli',
+              'keep': true,
+              'scripts': {
+                'release': 'semantic-release --no-ci',
+                'release:dry': 'semantic-release --dry-run --no-ci',
+              },
+            }),
+          );
+          expect(updated.containsKey('devDependencies'), isFalse);
+          expect(releaserc.readAsStringSync(), equals('{"keep": true}'));
+          expect(updateVersion.readAsStringSync(), equals('# keep'));
+          expect(
+            infoLogs.join('\n'),
+            contains('package.json (added scripts: release, release:dry)'),
+          );
+          expect(infoLogs.join('\n'), isNot(contains('make npm-install')));
 
-        // Avec --force : seul Makefile est remplacé, les fichiers de release
-        // restent intacts.
-        final secondResult = await runner.run([
-          'init',
-          'dart_cli',
-          '-o',
-          tempDir.path,
-          '-n',
-          'autre_outil',
-          '--force',
-        ]);
-        expect(secondResult, equals(ExitCode.success.code));
-        final makefile = File(
-          path.join(tempDir.path, 'Makefile'),
-        ).readAsStringSync();
-        expect(makefile, contains('TARGET ?= bin/autre_outil.dart'));
-        expect(packageJson.readAsStringSync(), equals('{"keep": true}'));
-        expect(releaserc.readAsStringSync(), equals('{"keep": true}'));
-        expect(updateVersion.readAsStringSync(), equals('# keep'));
-      });
+          // Avec --force : seul Makefile est remplacé, les autres fichiers
+          // restent intacts.
+          final rawAfterFirst = packageJsonFile.readAsStringSync();
+          final secondResult = await runner.run([
+            'init',
+            'dart_cli',
+            '-o',
+            tempDir.path,
+            '-n',
+            'autre_outil',
+            '--force',
+          ]);
+          expect(secondResult, equals(ExitCode.success.code));
+          final makefile = File(
+            path.join(tempDir.path, 'Makefile'),
+          ).readAsStringSync();
+          expect(makefile, contains('TARGET ?= bin/autre_outil.dart'));
+          expect(packageJsonFile.readAsStringSync(), equals(rawAfterFirst));
+          expect(releaserc.readAsStringSync(), equals('{"keep": true}'));
+          expect(updateVersion.readAsStringSync(), equals('# keep'));
+        },
+      );
+
+      test(
+        'adds only missing script and preserves custom script even with '
+        '--force',
+        () async {
+          final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
+            ..writeAsStringSync(
+              jsonEncode({
+                'name': 'my_cli',
+                'private': true,
+                'scripts': {
+                  'release': 'custom-release --flag',
+                  'lint': 'dart analyze',
+                },
+              }),
+            );
+
+          final firstResult = await runner.run([
+            'init',
+            'dart_cli',
+            '-o',
+            tempDir.path,
+          ]);
+          expect(firstResult, equals(ExitCode.success.code));
+          expect(
+            jsonDecode(packageJsonFile.readAsStringSync()),
+            equals({
+              'name': 'my_cli',
+              'private': true,
+              'scripts': {
+                'release': 'custom-release --flag',
+                'lint': 'dart analyze',
+                'release:dry': 'semantic-release --dry-run --no-ci',
+              },
+            }),
+          );
+          expect(
+            infoLogs.join('\n'),
+            contains('package.json (added scripts: release:dry)'),
+          );
+
+          final secondResult = await runner.run([
+            'init',
+            'dart_cli',
+            '-o',
+            tempDir.path,
+            '-n',
+            'renamed_cli',
+            '--force',
+          ]);
+          expect(secondResult, equals(ExitCode.success.code));
+          expect(
+            jsonDecode(packageJsonFile.readAsStringSync()),
+            equals({
+              'name': 'my_cli',
+              'private': true,
+              'scripts': {
+                'release': 'custom-release --flag',
+                'lint': 'dart analyze',
+                'release:dry': 'semantic-release --dry-run --no-ci',
+              },
+            }),
+          );
+        },
+      );
+
+      test(
+        'does not rewrite an already complete package.json',
+        () async {
+          // Format compact volontaire pour vérifier l'absence de réécriture.
+          const originalContent =
+              '{"name":"cli","scripts":'
+              '{"release":"custom","release:dry":"custom-dry"}}';
+          final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
+            ..writeAsStringSync(originalContent);
+
+          final result = await runner.run([
+            'init',
+            'dart_cli',
+            '-o',
+            tempDir.path,
+          ]);
+
+          expect(result, equals(ExitCode.success.code));
+          expect(packageJsonFile.readAsStringSync(), equals(originalContent));
+          expect(infoLogs.join('\n'), contains('package.json (unchanged)'));
+        },
+      );
+
+      for (final invalidCase in [
+        (label: 'invalid JSON', content: '{invalid'),
+        (label: 'non-object root', content: '["not", "an", "object"]'),
+        (label: 'non-object scripts array', content: '{"scripts": ["a"]}'),
+        (label: 'null scripts', content: '{"scripts": null}'),
+      ]) {
+        test(
+          'rejects ${invalidCase.label} in package.json before any write',
+          () async {
+            final packageJsonFile = File(
+              path.join(tempDir.path, 'package.json'),
+            )..writeAsStringSync(invalidCase.content);
+            final makefileFile = File(path.join(tempDir.path, 'Makefile'));
+
+            final resultWithoutMakefile = await runner.run([
+              'init',
+              'dart_cli',
+              '-o',
+              tempDir.path,
+            ]);
+
+            expect(resultWithoutMakefile, equals(ExitCode.data.code));
+            expect(makefileFile.existsSync(), isFalse);
+            expect(
+              packageJsonFile.readAsStringSync(),
+              equals(invalidCase.content),
+            );
+            verify(
+              () => logger.err(any(that: contains('package.json'))),
+            ).called(1);
+
+            // Même avec --force, un Makefile existant ne doit pas être écrasé.
+            makefileFile.writeAsStringSync('original makefile');
+            final resultWithForce = await runner.run([
+              'init',
+              'dart_cli',
+              '-o',
+              tempDir.path,
+              '--force',
+            ]);
+
+            expect(resultWithForce, equals(ExitCode.data.code));
+            expect(
+              makefileFile.readAsStringSync(),
+              equals('original makefile'),
+            );
+            expect(
+              packageJsonFile.readAsStringSync(),
+              equals(invalidCase.content),
+            );
+          },
+        );
+      }
 
       test('creates output directory when it does not exist', () async {
         final nestedDir = path.join(tempDir.path, 'nested', 'cli');
