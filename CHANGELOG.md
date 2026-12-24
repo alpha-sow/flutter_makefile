@@ -1,3 +1,20 @@
+# [2.0.0](https://github.com/alpha-sow/flutter_makefile/compare/v1.0.2...v2.0.0) (2026-12-24)
+
+
+* feat(init)!: add Flutter and Dart CLI project profiles ([5bbb7fb](https://github.com/alpha-sow/flutter_makefile/commit/5bbb7fb4a3d22ae553b1793b11e280d1b779a710))
+* build(deps)!: update dependencies for Dart 3.14 ([bc657fa](https://github.com/alpha-sow/flutter_makefile/commit/bc657fa19f3a27c9808c07c99763e006c3aabc62))
+
+
+### Features
+
+* **init:** add release and publishing targets for dart_cli ([62d3bcd](https://github.com/alpha-sow/flutter_makefile/commit/62d3bcda173a78c7eca88d240a0eeb9a5950a779))
+
+
+### BREAKING CHANGES
+
+* init now requires the flutter_app or dart_cli subcommand. Replace bare init with init flutter_app to retain the previous Flutter setup, and pass initialization options after the subcommand.
+* Dart 3.12.0 or later is now required.
+
 ## [1.0.2](https://github.com/alpha-sow/flutter_makefile/compare/v1.0.1...v1.0.2) (2025-10-18)
 
 
