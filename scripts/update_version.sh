@@ -16,6 +16,7 @@ fi
 
 PUBSPEC_FILE="pubspec.yaml"
 README_FILE="README.md"
+VERSION_FILE="lib/src/version.dart"
 
 # Extract current version line
 CURRENT_VERSION_LINE=$(grep -E '^version: ' "$PUBSPEC_FILE" | sed -E 's/^version: //')
@@ -61,9 +62,22 @@ else
     fi
 fi
 
+echo "Regenerating $VERSION_FILE..."
+
+if ! command -v dart >/dev/null 2>&1; then
+    echo "Error: dart command not found in PATH"
+    exit 1
+fi
+
+if [ ! -f ".dart_tool/package_config.json" ]; then
+    dart pub get
+fi
+
+dart run build_runner build
+
 if [ -n "$NEW_BUILD" ]; then
     echo "✓ Version updated to $FULL_VERSION (semantic: $NEW_VERSION, build: $NEW_BUILD)"
 else
     echo "✓ Version updated to $FULL_VERSION (semantic: $NEW_VERSION)"
 fi
-echo "✓ Updated $PUBSPEC_FILE and $README_FILE"
+echo "✓ Updated $PUBSPEC_FILE, $README_FILE, and $VERSION_FILE"
