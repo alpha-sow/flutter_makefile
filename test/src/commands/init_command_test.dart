@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 import 'package:flutter_makefile/src/command_runner.dart';
 import 'package:flutter_makefile/src/commands/init_command.dart';
+import 'package:flutter_makefile/src/init/package_json_template.dart';
 import 'package:flutter_makefile/src/version.dart';
 import 'package:mason_logger/mason_logger.dart';
 import 'package:mocktail/mocktail.dart';
@@ -301,19 +302,24 @@ void main() {
                 'lint': 'flutter analyze',
                 'release:dry': 'semantic-release --dry-run --no-ci',
               },
+              'devDependencies': packageJsonReleaseDevDependencies,
             }),
           );
           expect(
             infoLogs.join('\n'),
-            contains('package.json (added scripts: release:dry)'),
+            contains(
+              'package.json (added scripts: release:dry; '
+              'added devDependencies: '
+              '${packageJsonReleaseDevDependencies.keys.join(', ')})',
+            ),
           );
-          expect(infoLogs.join('\n'), isNot(contains('make npm-install')));
+          expect(infoLogs.join('\n'), contains('make npm-install'));
         },
       );
 
       test(
         'does not treat existing package.json as collision and adds missing '
-        'scripts without scripts key',
+        'scripts and devDependencies when neither key exists',
         () async {
           final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
             ..writeAsStringSync('{"name": "existing_app", "keep": true}');
@@ -354,13 +360,100 @@ void main() {
                 'release': 'semantic-release --no-ci',
                 'release:dry': 'semantic-release --dry-run --no-ci',
               },
+              'devDependencies': packageJsonReleaseDevDependencies,
             }),
           );
-          expect(updated.containsKey('devDependencies'), isFalse);
           expect(
             infoLogs.join('\n'),
-            contains('package.json (added scripts: release, release:dry)'),
+            contains(
+              'package.json (added scripts: release, release:dry; '
+              'added devDependencies: '
+              '${packageJsonReleaseDevDependencies.keys.join(', ')})',
+            ),
           );
+          expect(infoLogs.join('\n'), contains('make npm-install'));
+        },
+      );
+
+      test(
+        'completes missing devDependencies when release scripts already exist '
+        'while preserving custom versions, deduplicating dependencies, and '
+        'staying idempotent',
+        () async {
+          final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
+            ..writeAsStringSync(
+              jsonEncode({
+                'name': 'existing_flutter',
+                'scripts': {
+                  'release': 'custom-release',
+                  'release:dry': 'custom-release-dry',
+                },
+                'dependencies': {
+                  'semantic-release': '^24.0.0',
+                  'runtime-pkg': '^1.0.0',
+                },
+                'devDependencies': {
+                  '@semantic-release/changelog': '^6.1.0',
+                  'eslint': '^9.0.0',
+                },
+              }),
+            );
+
+          final firstResult = await runner.run([
+            'init',
+            'flutter_app',
+            '-o',
+            tempDir.path,
+          ]);
+          expect(firstResult, equals(ExitCode.success.code));
+
+          final addedKeys = [
+            for (final key in packageJsonReleaseDevDependencies.keys)
+              if (key != 'semantic-release' &&
+                  key != '@semantic-release/changelog')
+                key,
+          ];
+          final expectedDevDeps = {
+            '@semantic-release/changelog': '^6.1.0',
+            'eslint': '^9.0.0',
+            for (final key in addedKeys)
+              key: packageJsonReleaseDevDependencies[key]!,
+          };
+          expect(
+            jsonDecode(packageJsonFile.readAsStringSync()),
+            equals({
+              'name': 'existing_flutter',
+              'scripts': {
+                'release': 'custom-release',
+                'release:dry': 'custom-release-dry',
+              },
+              'dependencies': {
+                'semantic-release': '^24.0.0',
+                'runtime-pkg': '^1.0.0',
+              },
+              'devDependencies': expectedDevDeps,
+            }),
+          );
+          expect(
+            infoLogs.join('\n'),
+            contains(
+              'package.json (added devDependencies: ${addedKeys.join(', ')})',
+            ),
+          );
+          expect(infoLogs.join('\n'), contains('make npm-install'));
+
+          infoLogs.clear();
+          final rawAfterFirst = packageJsonFile.readAsStringSync();
+          final secondResult = await runner.run([
+            'init',
+            'flutter_app',
+            '-o',
+            tempDir.path,
+            '--force',
+          ]);
+          expect(secondResult, equals(ExitCode.success.code));
+          expect(packageJsonFile.readAsStringSync(), equals(rawAfterFirst));
+          expect(infoLogs.join('\n'), contains('package.json (unchanged)'));
           expect(infoLogs.join('\n'), isNot(contains('make npm-install')));
         },
       );
@@ -368,9 +461,16 @@ void main() {
       test(
         'does not rewrite an already complete package.json',
         () async {
-          const originalContent =
-              '{"name":"app","scripts":'
-              '{"release":"custom","release:dry":"custom-dry"}}';
+          // Intentionally compact JSON to verify the file is not rewritten.
+          final devDeps = Map<String, String>.from(
+            packageJsonReleaseDevDependencies,
+          )..remove('semantic-release');
+          final originalContent = jsonEncode({
+            'name': 'app',
+            'scripts': {'release': 'custom', 'release:dry': 'custom-dry'},
+            'dependencies': {'semantic-release': '^24.0.0'},
+            'devDependencies': devDeps,
+          });
           final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
             ..writeAsStringSync(originalContent);
 
@@ -393,6 +493,14 @@ void main() {
         (label: 'non-object root', content: '["not", "an", "object"]'),
         (label: 'non-object scripts array', content: '{"scripts": ["a"]}'),
         (label: 'null scripts', content: '{"scripts": null}'),
+        (
+          label: 'non-object devDependencies array',
+          content: '{"devDependencies": ["a"]}',
+        ),
+        (
+          label: 'null devDependencies',
+          content: '{"devDependencies": null}',
+        ),
       ]) {
         test(
           'rejects ${invalidCase.label} in package.json before any write',
@@ -808,9 +916,9 @@ void main() {
       }
 
       test(
-        'adds missing scripts when package.json has no scripts key and '
-        'overwrites Makefile, .releaserc.json and update_version.sh with '
-        '--force while preserving package.json',
+        'adds missing scripts and devDependencies when package.json has '
+        'neither and overwrites Makefile, .releaserc.json and '
+        'update_version.sh with --force while preserving package.json',
         () async {
           final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
             ..writeAsStringSync('{"name": "existing_cli", "keep": true}');
@@ -836,9 +944,9 @@ void main() {
                 'release': 'semantic-release --no-ci',
                 'release:dry': 'semantic-release --dry-run --no-ci',
               },
+              'devDependencies': packageJsonReleaseDevDependencies,
             }),
           );
-          expect(updated.containsKey('devDependencies'), isFalse);
           final releaserc = File(path.join(tempDir.path, '.releaserc.json'));
           final updateVersion = File(
             path.join(tempDir.path, 'scripts', 'update_version.sh'),
@@ -847,14 +955,19 @@ void main() {
           expect(updateVersion.existsSync(), isTrue);
           expect(
             infoLogs.join('\n'),
-            contains('package.json (added scripts: release, release:dry)'),
+            contains(
+              'package.json (added scripts: release, release:dry; '
+              'added devDependencies: '
+              '${packageJsonReleaseDevDependencies.keys.join(', ')})',
+            ),
           );
-          expect(infoLogs.join('\n'), isNot(contains('make npm-install')));
+          expect(infoLogs.join('\n'), contains('make npm-install'));
 
           // Avec --force : Makefile, .releaserc.json et update_version.sh
           // sont remplacés, tandis que package.json reste intact.
           releaserc.writeAsStringSync('{"custom": true}');
           updateVersion.writeAsStringSync('# custom');
+          infoLogs.clear();
           final rawAfterFirst = packageJsonFile.readAsStringSync();
           final secondResult = await runner.run([
             'init',
@@ -871,6 +984,8 @@ void main() {
           ).readAsStringSync();
           expect(makefile, contains('TARGET ?= bin/autre_outil.dart'));
           expect(packageJsonFile.readAsStringSync(), equals(rawAfterFirst));
+          expect(infoLogs.join('\n'), contains('package.json (unchanged)'));
+          expect(infoLogs.join('\n'), isNot(contains('make npm-install')));
           expect(
             releaserc.readAsStringSync(),
             isNot(equals('{"custom": true}')),
@@ -883,8 +998,8 @@ void main() {
       );
 
       test(
-        'adds only missing script and preserves custom script even with '
-        '--force',
+        'adds only missing script and devDependencies while preserving '
+        'custom script even with --force',
         () async {
           final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
             ..writeAsStringSync(
@@ -915,12 +1030,18 @@ void main() {
                 'lint': 'dart analyze',
                 'release:dry': 'semantic-release --dry-run --no-ci',
               },
+              'devDependencies': packageJsonReleaseDevDependencies,
             }),
           );
           expect(
             infoLogs.join('\n'),
-            contains('package.json (added scripts: release:dry)'),
+            contains(
+              'package.json (added scripts: release:dry; '
+              'added devDependencies: '
+              '${packageJsonReleaseDevDependencies.keys.join(', ')})',
+            ),
           );
+          expect(infoLogs.join('\n'), contains('make npm-install'));
 
           final secondResult = await runner.run([
             'init',
@@ -942,8 +1063,126 @@ void main() {
                 'lint': 'dart analyze',
                 'release:dry': 'semantic-release --dry-run --no-ci',
               },
+              'devDependencies': packageJsonReleaseDevDependencies,
             }),
           );
+        },
+      );
+
+      test(
+        'completes missing devDependencies when release scripts already exist '
+        'without duplicating packages in dependencies and stays idempotent',
+        () async {
+          final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
+            ..writeAsStringSync(
+              jsonEncode({
+                'name': 'existing_cli',
+                'scripts': {
+                  'release': 'semantic-release --no-ci',
+                  'release:dry': 'semantic-release --dry-run --no-ci',
+                },
+                'dependencies': {
+                  'semantic-release': '^24.0.0',
+                  'runtime-pkg': '^1.2.3',
+                },
+              }),
+            );
+
+          final firstResult = await runner.run([
+            'init',
+            'dart_cli',
+            '-o',
+            tempDir.path,
+          ]);
+          expect(firstResult, equals(ExitCode.success.code));
+
+          final expectedDevDeps = Map<String, String>.from(
+            packageJsonReleaseDevDependencies,
+          )..remove('semantic-release');
+          expect(
+            jsonDecode(packageJsonFile.readAsStringSync()),
+            equals({
+              'name': 'existing_cli',
+              'scripts': {
+                'release': 'semantic-release --no-ci',
+                'release:dry': 'semantic-release --dry-run --no-ci',
+              },
+              'dependencies': {
+                'semantic-release': '^24.0.0',
+                'runtime-pkg': '^1.2.3',
+              },
+              'devDependencies': expectedDevDeps,
+            }),
+          );
+          expect(
+            infoLogs.join('\n'),
+            contains(
+              'package.json (added devDependencies: '
+              '${expectedDevDeps.keys.join(', ')})',
+            ),
+          );
+          expect(infoLogs.join('\n'), contains('make npm-install'));
+
+          infoLogs.clear();
+          final rawAfterFirst = packageJsonFile.readAsStringSync();
+          final secondResult = await runner.run([
+            'init',
+            'dart_cli',
+            '-o',
+            tempDir.path,
+            '--force',
+          ]);
+          expect(secondResult, equals(ExitCode.success.code));
+          expect(packageJsonFile.readAsStringSync(), equals(rawAfterFirst));
+          expect(infoLogs.join('\n'), contains('package.json (unchanged)'));
+          expect(infoLogs.join('\n'), isNot(contains('make npm-install')));
+        },
+      );
+
+      test(
+        'preserves custom devDependencies versions and unrelated packages',
+        () async {
+          final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
+            ..writeAsStringSync(
+              jsonEncode({
+                'name': 'existing_cli',
+                'scripts': {
+                  'release': 'custom-release',
+                  'release:dry': 'custom-release-dry',
+                },
+                'devDependencies': {
+                  'semantic-release': '^24.1.0',
+                  'eslint': '^9.0.0',
+                },
+              }),
+            );
+
+          final result = await runner.run([
+            'init',
+            'dart_cli',
+            '-o',
+            tempDir.path,
+          ]);
+          expect(result, equals(ExitCode.success.code));
+
+          final expectedDevDeps = {
+            'semantic-release': '^24.1.0',
+            'eslint': '^9.0.0',
+            for (final entry in packageJsonReleaseDevDependencies.entries)
+              if (entry.key != 'semantic-release') entry.key: entry.value,
+          };
+          expect(
+            jsonDecode(packageJsonFile.readAsStringSync()),
+            equals({
+              'name': 'existing_cli',
+              'scripts': {
+                'release': 'custom-release',
+                'release:dry': 'custom-release-dry',
+              },
+              'devDependencies': expectedDevDeps,
+            }),
+          );
+          expect(infoLogs.join('\n'), contains('make npm-install'));
         },
       );
 
@@ -951,9 +1190,15 @@ void main() {
         'does not rewrite an already complete package.json',
         () async {
           // Format compact volontaire pour vérifier l'absence de réécriture.
-          const originalContent =
-              '{"name":"cli","scripts":'
-              '{"release":"custom","release:dry":"custom-dry"}}';
+          final devDeps = Map<String, String>.from(
+            packageJsonReleaseDevDependencies,
+          )..remove('semantic-release');
+          final originalContent = jsonEncode({
+            'name': 'cli',
+            'scripts': {'release': 'custom', 'release:dry': 'custom-dry'},
+            'dependencies': {'semantic-release': '^24.0.0'},
+            'devDependencies': devDeps,
+          });
           final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
             ..writeAsStringSync(originalContent);
 
@@ -967,6 +1212,7 @@ void main() {
           expect(result, equals(ExitCode.success.code));
           expect(packageJsonFile.readAsStringSync(), equals(originalContent));
           expect(infoLogs.join('\n'), contains('package.json (unchanged)'));
+          expect(infoLogs.join('\n'), isNot(contains('make npm-install')));
         },
       );
 
@@ -975,6 +1221,14 @@ void main() {
         (label: 'non-object root', content: '["not", "an", "object"]'),
         (label: 'non-object scripts array', content: '{"scripts": ["a"]}'),
         (label: 'null scripts', content: '{"scripts": null}'),
+        (
+          label: 'non-object devDependencies array',
+          content: '{"devDependencies": ["a"]}',
+        ),
+        (
+          label: 'null devDependencies',
+          content: '{"devDependencies": null}',
+        ),
       ]) {
         test(
           'rejects ${invalidCase.label} in package.json before any write',

@@ -144,7 +144,13 @@ abstract class _InitProfileCommand extends Command<int> {
 
   /// Prépare `package.json` avant toute écriture disque afin de rejeter un
   /// manifeste invalide sans modifier le projet.
-  ({String? content, String summary, bool created, String? error})
+  ({
+    String? content,
+    String summary,
+    bool created,
+    bool addedDependencies,
+    String? error,
+  })
   _preparePackageJson(File packageJsonFile, {required String appDescription}) {
     if (!packageJsonFile.existsSync()) {
       final content = packageJsonTemplate
@@ -155,6 +161,7 @@ abstract class _InitProfileCommand extends Command<int> {
         content: content,
         summary: 'package.json',
         created: true,
+        addedDependencies: false,
         error: null,
       );
     }
@@ -167,6 +174,7 @@ abstract class _InitProfileCommand extends Command<int> {
         content: null,
         summary: 'package.json',
         created: false,
+        addedDependencies: false,
         error: 'Invalid JSON in ${packageJsonFile.path}: ${e.message}',
       );
     }
@@ -176,6 +184,7 @@ abstract class _InitProfileCommand extends Command<int> {
         content: null,
         summary: 'package.json',
         created: false,
+        addedDependencies: false,
         error: 'Invalid ${packageJsonFile.path}: root must be a JSON object.',
       );
     }
@@ -191,6 +200,7 @@ abstract class _InitProfileCommand extends Command<int> {
           content: null,
           summary: 'package.json',
           created: false,
+          addedDependencies: false,
           error:
               'Invalid ${packageJsonFile.path}: '
               '"scripts" must be a JSON object.',
@@ -207,11 +217,56 @@ abstract class _InitProfileCommand extends Command<int> {
       }
     }
 
-    if (addedScripts.isEmpty) {
+    final addedDevDependencies = <String>[];
+    final hasDevDependenciesKey = decoded.containsKey('devDependencies');
+    final Map<String, dynamic> devDependencies;
+    if (!hasDevDependenciesKey) {
+      devDependencies = <String, dynamic>{};
+    } else {
+      final rawDevDependencies = decoded['devDependencies'];
+      if (rawDevDependencies is! Map<String, dynamic>) {
+        return (
+          content: null,
+          summary: 'package.json',
+          created: false,
+          addedDependencies: false,
+          error:
+              'Invalid ${packageJsonFile.path}: '
+              '"devDependencies" must be a JSON object.',
+        );
+      }
+      devDependencies = rawDevDependencies;
+    }
+
+    final rawDependencies = decoded['dependencies'];
+    final dependencies = rawDependencies is Map<String, dynamic>
+        ? rawDependencies
+        : const <String, dynamic>{};
+
+    for (final entry in packageJsonReleaseDevDependencies.entries) {
+      if (!devDependencies.containsKey(entry.key) &&
+          !dependencies.containsKey(entry.key)) {
+        devDependencies[entry.key] = entry.value;
+        addedDevDependencies.add(entry.key);
+      }
+    }
+
+    if (!hasDevDependenciesKey && addedDevDependencies.isNotEmpty) {
+      decoded['devDependencies'] = devDependencies;
+    }
+
+    final changes = <String>[
+      if (addedScripts.isNotEmpty) 'added scripts: ${addedScripts.join(', ')}',
+      if (addedDevDependencies.isNotEmpty)
+        'added devDependencies: ${addedDevDependencies.join(', ')}',
+    ];
+
+    if (changes.isEmpty) {
       return (
         content: null,
         summary: 'package.json (unchanged)',
         created: false,
+        addedDependencies: false,
         error: null,
       );
     }
@@ -219,8 +274,9 @@ abstract class _InitProfileCommand extends Command<int> {
     final encoded = '${const JsonEncoder.withIndent('  ').convert(decoded)}\n';
     return (
       content: encoded,
-      summary: 'package.json (added scripts: ${addedScripts.join(', ')})',
+      summary: 'package.json (${changes.join('; ')})',
       created: false,
+      addedDependencies: addedDevDependencies.isNotEmpty,
       error: null,
     );
   }
@@ -309,7 +365,7 @@ class InitFlutterAppCommand extends _InitProfileCommand {
 
       final nextSteps = [
         'Run ${lightCyan.wrap('make help')} to list available commands',
-        if (packageJsonPlan.created)
+        if (packageJsonPlan.created || packageJsonPlan.addedDependencies)
           'Install npm dependencies: ${lightCyan.wrap('make npm-install')}',
         'Customize the configuration variables in the Makefile',
         'Update repository URL in package.json',
@@ -466,7 +522,7 @@ class InitDartCliCommand extends _InitProfileCommand {
         )
         ..info('  4. Run ${lightCyan.wrap('make test')} to run your tests');
 
-      if (packageJsonPlan.created) {
+      if (packageJsonPlan.created || packageJsonPlan.addedDependencies) {
         _logger.info(
           '  5. Run ${lightCyan.wrap('make npm-install')} to install '
           'semantic-release dependencies',
