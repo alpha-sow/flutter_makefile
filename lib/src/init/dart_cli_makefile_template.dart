@@ -18,7 +18,7 @@ DART ?= dart
 # Example: make run TARGET=bin/other.dart
 TARGET ?= bin/{{APP_NAME}}.dart
 
-.PHONY: help clean get upgrade run build-runner build-runner-watch test test-coverage
+.PHONY: help clean get upgrade run build-runner build-runner-watch test test-coverage npm-install release release-dry deploy-dry-run deploy
 
 # ====================================================================================================
 # HELP
@@ -35,6 +35,11 @@ help:
 \t@echo "  build-runner-watch  Run build_runner watch"
 \t@echo "  test                Run Dart tests"
 \t@echo "  test-coverage       Run Dart tests with coverage data in coverage/"
+\t@echo "  npm-install         Install npm dependencies"
+\t@echo "  release             Run semantic-release"
+\t@echo "  release-dry         Dry run semantic-release"
+\t@echo "  deploy-dry-run      Validate package before publishing"
+\t@echo "  deploy              Publish package to pub.dev"
 
 # ====================================================================================================
 # SETUP & DEPENDENCIES
@@ -75,4 +80,27 @@ test:
 
 test-coverage:
 \t\$(DART) test --coverage=coverage
+
+# ====================================================================================================
+# RELEASE MANAGEMENT
+# ====================================================================================================
+
+npm-install:
+\tnpm install
+
+release:
+\tGITHUB_TOKEN=\$(shell gh auth token) npm run release
+
+release-dry:
+\tGITHUB_TOKEN=\$(shell gh auth token) npm run release:dry
+
+# ====================================================================================================
+# PACKAGE PUBLISHING
+# ====================================================================================================
+
+deploy-dry-run: ## Validate package before publishing
+\t\$(DART) pub publish --dry-run || [ \$\$? -eq 65 ]
+
+deploy: ## Publish package to pub.dev
+\t\$(DART) pub publish
 ''';

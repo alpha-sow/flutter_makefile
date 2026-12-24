@@ -96,6 +96,13 @@ Generates only `Makefile` for a pure Dart CLI project (does not create or overwr
 - `make build-runner-watch` - Run `dart run build_runner watch --delete-conflicting-outputs`
 - `make test` - Run `dart test`
 - `make test-coverage` - Run `dart test --coverage=coverage`
+- `make npm-install` - Install npm dependencies (`npm install`)
+- `make release` - Run semantic-release (`GITHUB_TOKEN=$(shell gh auth token) npm run release`)
+- `make release-dry` - Dry run semantic-release (`GITHUB_TOKEN=$(shell gh auth token) npm run release:dry`)
+- `make deploy-dry-run` - Validate package before publishing (`dart pub publish --dry-run`)
+- `make deploy` - Publish package to pub.dev (`dart pub publish`)
+
+> Note: `init dart_cli` generates only `Makefile`. The `npm-install`, `release`, and `release-dry` targets require an existing `package.json` (with `release` and `release:dry` scripts for the latter two) and an authenticated `gh` CLI for `GITHUB_TOKEN`.
 
 **Options (available on both subcommands):**
 - `--output, -o` - Specify output directory (default: current directory)

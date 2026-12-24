@@ -294,17 +294,73 @@ void main() {
           expect(makefile, contains('TARGET ?= bin/app.dart'));
           expect(makefile, contains('rm -rf .dart_tool build'));
           expect(makefile, contains(r'$(DART) test --coverage=coverage'));
+          expect(
+            makefile,
+            contains(
+              '.PHONY: help clean get upgrade run build-runner '
+              'build-runner-watch test test-coverage npm-install release '
+              'release-dry deploy-dry-run deploy',
+            ),
+          );
+          expect(
+            makefile,
+            contains('  npm-install         Install npm dependencies'),
+          );
+          expect(
+            makefile,
+            contains('  release             Run semantic-release'),
+          );
+          expect(
+            makefile,
+            contains('  release-dry         Dry run semantic-release'),
+          );
+          expect(
+            makefile,
+            contains(
+              '  deploy-dry-run      Validate package before publishing',
+            ),
+          );
+          expect(
+            makefile,
+            contains('  deploy              Publish package to pub.dev'),
+          );
+          expect(makefile, contains('# RELEASE MANAGEMENT'));
+          expect(makefile, contains('npm-install:\n\tnpm install'));
+          expect(
+            makefile,
+            contains(
+              'release:\n\t'
+              r'GITHUB_TOKEN=$(shell gh auth token) npm run release',
+            ),
+          );
+          expect(
+            makefile,
+            contains(
+              'release-dry:\n\t'
+              r'GITHUB_TOKEN=$(shell gh auth token) npm run release:dry',
+            ),
+          );
+          expect(makefile, contains('# PACKAGE PUBLISHING'));
+          expect(
+            makefile,
+            contains(
+              'deploy-dry-run: ## Validate package before publishing\n\t'
+              r'$(DART) pub publish --dry-run || [ $$? -eq 65 ]',
+            ),
+          );
+          expect(
+            makefile,
+            contains(
+              'deploy: ## Publish package to pub.dev\n\t'
+              r'$(DART) pub publish',
+            ),
+          );
           expect(makefile, isNot(contains('genhtml')));
           expect(makefile, isNot(contains('open coverage')));
           expect(makefile, isNot(contains('build-apk:')));
           expect(makefile, isNot(contains('build-aab:')));
           expect(makefile, isNot(contains('build-ipa:')));
           expect(makefile, isNot(contains('upload-')));
-          expect(makefile, isNot(contains('deploy:')));
-          expect(makefile, isNot(contains('deploy-dry-run:')));
-          expect(makefile, isNot(contains('release:')));
-          expect(makefile, isNot(contains('release-dry:')));
-          expect(makefile, isNot(contains('npm-install:')));
           expect(makefile, isNot(contains('pod-install:')));
           expect(makefile, isNot(contains('icon-launcher:')));
           expect(makefile, isNot(contains('splash-screen:')));
@@ -329,6 +385,11 @@ void main() {
               'build-runner-watch',
               'test',
               'test-coverage',
+              'npm-install',
+              'release',
+              'release-dry',
+              'deploy-dry-run',
+              'deploy',
             ]),
           );
 
