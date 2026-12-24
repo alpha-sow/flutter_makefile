@@ -529,8 +529,9 @@ void main() {
 
     group('init dart_cli', () {
       test(
-        'generates Makefile and package.json with default entrypoint '
-        'bin/app.dart when package.json is absent',
+        'generates Makefile, package.json, .releaserc.json and '
+        'scripts/update_version.sh with default entrypoint bin/app.dart '
+        'when package.json is absent',
         () async {
           final result = await runner.run([
             'init',
@@ -542,7 +543,36 @@ void main() {
           expect(result, equals(ExitCode.success.code));
 
           final entries = tempDir.listSync().map((e) => path.basename(e.path));
-          expect(entries, unorderedEquals(['Makefile', 'package.json']));
+          expect(
+            entries,
+            unorderedEquals([
+              'Makefile',
+              'package.json',
+              '.releaserc.json',
+              'scripts',
+            ]),
+          );
+
+          final releasercFile = File(
+            path.join(tempDir.path, '.releaserc.json'),
+          );
+          final updateVersionFile = File(
+            path.join(tempDir.path, 'scripts', 'update_version.sh'),
+          );
+          expect(releasercFile.existsSync(), isTrue);
+          expect(updateVersionFile.existsSync(), isTrue);
+          expect(
+            releasercFile.readAsStringSync(),
+            contains(r'./scripts/update_version.sh ${nextRelease.version}'),
+          );
+          expect(
+            updateVersionFile.readAsStringSync(),
+            contains('pubspec.yaml'),
+          );
+          if (Platform.isLinux || Platform.isMacOS) {
+            final mode = updateVersionFile.statSync().mode;
+            expect(mode & 0x49, isNonZero);
+          }
 
           final packageJson =
               jsonDecode(
@@ -669,6 +699,8 @@ void main() {
 
           final firstStep = infoLogs.firstWhere((line) => line.contains('1. '));
           expect(firstStep, contains('make help'));
+          expect(infoLogs.join('\n'), contains('.releaserc.json'));
+          expect(infoLogs.join('\n'), contains('scripts/update_version.sh'));
           expect(infoLogs.join('\n'), contains('make npm-install'));
         },
       );
@@ -734,42 +766,55 @@ void main() {
         });
       }
 
-      test('fails when Makefile exists without --force', () async {
-        final makefileFile = File(path.join(tempDir.path, 'Makefile'))
-          ..writeAsStringSync('custom makefile');
+      for (final protectedCase in [
+        (label: 'Makefile', relativePath: ['Makefile']),
+        (label: '.releaserc.json', relativePath: ['.releaserc.json']),
+        (
+          label: 'update_version.sh',
+          relativePath: ['scripts', 'update_version.sh'],
+        ),
+      ]) {
+        test(
+          'fails on ${protectedCase.label} collision without --force',
+          () async {
+            final protectedFile =
+                File(
+                    path.joinAll([tempDir.path, ...protectedCase.relativePath]),
+                  )
+                  ..parent.createSync(recursive: true)
+                  ..writeAsStringSync('existing');
 
-        final result = await runner.run([
-          'init',
-          'dart_cli',
-          '-o',
-          tempDir.path,
-        ]);
+            final result = await runner.run([
+              'init',
+              'dart_cli',
+              '-o',
+              tempDir.path,
+            ]);
 
-        expect(result, equals(ExitCode.usage.code));
-        verify(
-          () => logger.err(
-            'Makefile already exists at ${makefileFile.path}. '
-            'Use --force to overwrite.',
-          ),
-        ).called(1);
-        expect(makefileFile.readAsStringSync(), equals('custom makefile'));
-      });
+            expect(result, equals(ExitCode.usage.code));
+            verify(
+              () => logger.err(
+                '${protectedCase.label} already exists at '
+                '${protectedFile.path}. Use --force to overwrite.',
+              ),
+            ).called(1);
+            expect(protectedFile.readAsStringSync(), equals('existing'));
+            expect(
+              File(path.join(tempDir.path, 'package.json')).existsSync(),
+              isFalse,
+            );
+          },
+        );
+      }
 
       test(
-        'preserves existing non-manifest release files and adds missing '
-        'scripts when package.json has no scripts key',
+        'adds missing scripts when package.json has no scripts key and '
+        'overwrites Makefile, .releaserc.json and update_version.sh with '
+        '--force while preserving package.json',
         () async {
           final packageJsonFile = File(path.join(tempDir.path, 'package.json'))
             ..writeAsStringSync('{"name": "existing_cli", "keep": true}');
-          final releaserc = File(path.join(tempDir.path, '.releaserc.json'))
-            ..writeAsStringSync('{"keep": true}');
-          final scriptsDir = Directory(path.join(tempDir.path, 'scripts'))
-            ..createSync(recursive: true);
-          final updateVersion = File(
-            path.join(scriptsDir.path, 'update_version.sh'),
-          )..writeAsStringSync('# keep');
 
-          // Sans --force : aucune collision avec les fichiers de release.
           final firstResult = await runner.run([
             'init',
             'dart_cli',
@@ -794,16 +839,22 @@ void main() {
             }),
           );
           expect(updated.containsKey('devDependencies'), isFalse);
-          expect(releaserc.readAsStringSync(), equals('{"keep": true}'));
-          expect(updateVersion.readAsStringSync(), equals('# keep'));
+          final releaserc = File(path.join(tempDir.path, '.releaserc.json'));
+          final updateVersion = File(
+            path.join(tempDir.path, 'scripts', 'update_version.sh'),
+          );
+          expect(releaserc.existsSync(), isTrue);
+          expect(updateVersion.existsSync(), isTrue);
           expect(
             infoLogs.join('\n'),
             contains('package.json (added scripts: release, release:dry)'),
           );
           expect(infoLogs.join('\n'), isNot(contains('make npm-install')));
 
-          // Avec --force : seul Makefile est remplacé, les autres fichiers
-          // restent intacts.
+          // Avec --force : Makefile, .releaserc.json et update_version.sh
+          // sont remplacés, tandis que package.json reste intact.
+          releaserc.writeAsStringSync('{"custom": true}');
+          updateVersion.writeAsStringSync('# custom');
           final rawAfterFirst = packageJsonFile.readAsStringSync();
           final secondResult = await runner.run([
             'init',
@@ -820,8 +871,14 @@ void main() {
           ).readAsStringSync();
           expect(makefile, contains('TARGET ?= bin/autre_outil.dart'));
           expect(packageJsonFile.readAsStringSync(), equals(rawAfterFirst));
-          expect(releaserc.readAsStringSync(), equals('{"keep": true}'));
-          expect(updateVersion.readAsStringSync(), equals('# keep'));
+          expect(
+            releaserc.readAsStringSync(),
+            isNot(equals('{"custom": true}')),
+          );
+          expect(
+            updateVersion.readAsStringSync(),
+            isNot(equals('# custom')),
+          );
         },
       );
 
@@ -926,6 +983,12 @@ void main() {
               path.join(tempDir.path, 'package.json'),
             )..writeAsStringSync(invalidCase.content);
             final makefileFile = File(path.join(tempDir.path, 'Makefile'));
+            final releasercFile = File(
+              path.join(tempDir.path, '.releaserc.json'),
+            );
+            final updateVersionFile = File(
+              path.join(tempDir.path, 'scripts', 'update_version.sh'),
+            );
 
             final resultWithoutMakefile = await runner.run([
               'init',
@@ -936,6 +999,8 @@ void main() {
 
             expect(resultWithoutMakefile, equals(ExitCode.data.code));
             expect(makefileFile.existsSync(), isFalse);
+            expect(releasercFile.existsSync(), isFalse);
+            expect(updateVersionFile.existsSync(), isFalse);
             expect(
               packageJsonFile.readAsStringSync(),
               equals(invalidCase.content),
@@ -944,8 +1009,12 @@ void main() {
               () => logger.err(any(that: contains('package.json'))),
             ).called(1);
 
-            // Même avec --force, un Makefile existant ne doit pas être écrasé.
+            // Même avec --force, aucun fichier existant ne doit être écrasé.
             makefileFile.writeAsStringSync('original makefile');
+            releasercFile.writeAsStringSync('original releaserc');
+            updateVersionFile
+              ..parent.createSync(recursive: true)
+              ..writeAsStringSync('original script');
             final resultWithForce = await runner.run([
               'init',
               'dart_cli',
@@ -958,6 +1027,14 @@ void main() {
             expect(
               makefileFile.readAsStringSync(),
               equals('original makefile'),
+            );
+            expect(
+              releasercFile.readAsStringSync(),
+              equals('original releaserc'),
+            );
+            expect(
+              updateVersionFile.readAsStringSync(),
+              equals('original script'),
             );
             expect(
               packageJsonFile.readAsStringSync(),
@@ -1015,11 +1092,14 @@ void main() {
                 InitDartCliCommand(
                   logger: logger,
                   operatingSystem: entry.key,
-                  runProcess: (_, _) async {
-                    if (entry.key == 'macos') {
+                  runProcess: (executable, _) async {
+                    if (executable == 'make' && entry.key == 'macos') {
                       throw const ProcessException('make', ['--version']);
                     }
-                    return ProcessResult(0, 1, '', 'not found');
+                    if (executable == 'make') {
+                      return ProcessResult(0, 1, '', 'not found');
+                    }
+                    return ProcessResult(0, 0, '', '');
                   },
                 ),
               );

@@ -26,7 +26,7 @@ When a user runs:
 flutter_makefile init dart_cli --app-name my_tool
 ```
 
-`InitDartCliCommand` validates `my_tool` as a Dart package/entrypoint name and writes only `Makefile` with `TARGET ?= bin/my_tool.dart`.
+`InitDartCliCommand` validates `my_tool` as a Dart package/entrypoint name and writes `Makefile` (with `TARGET ?= bin/my_tool.dart`), `package.json`, `.releaserc.json`, and `scripts/update_version.sh`.
 
 ## Templates
 

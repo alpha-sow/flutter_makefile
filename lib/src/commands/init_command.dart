@@ -366,7 +366,8 @@ class InitDartCliCommand extends _InitProfileCommand {
   String get name => 'dart_cli';
 
   @override
-  String get description => 'Initialize a Dart CLI project with a Makefile';
+  String get description =>
+      'Initialize a Dart CLI project with Makefile and release config';
 
   @override
   Future<int> run() async {
@@ -383,10 +384,20 @@ class InitDartCliCommand extends _InitProfileCommand {
 
     final makefilePath = path.join(outputDir, 'Makefile');
     final packageJsonPath = path.join(outputDir, 'package.json');
+    final releasercPath = path.join(outputDir, '.releaserc.json');
+    final scriptsDir = path.join(outputDir, 'scripts');
+    final updateVersionPath = path.join(scriptsDir, 'update_version.sh');
+
     final makefileFile = File(makefilePath);
     final packageJsonFile = File(packageJsonPath);
+    final releasercFile = File(releasercPath);
+    final updateVersionFile = File(updateVersionPath);
 
-    if (_hasCollision([(label: 'Makefile', file: makefileFile)])) {
+    if (_hasCollision([
+      (label: 'Makefile', file: makefileFile),
+      (label: '.releaserc.json', file: releasercFile),
+      (label: 'update_version.sh', file: updateVersionFile),
+    ])) {
       return ExitCode.usage.code;
     }
 
@@ -405,6 +416,11 @@ class InitDartCliCommand extends _InitProfileCommand {
         dir.createSync(recursive: true);
       }
 
+      final scriptsDirectory = Directory(scriptsDir);
+      if (!scriptsDirectory.existsSync()) {
+        scriptsDirectory.createSync(recursive: true);
+      }
+
       final progress = _logger.progress('Generating files');
 
       final makefileContent = dartCliMakefileTemplate.replaceAll(
@@ -417,6 +433,13 @@ class InitDartCliCommand extends _InitProfileCommand {
         packageJsonFile.writeAsStringSync(packageJsonContent);
       }
 
+      releasercFile.writeAsStringSync(releasercTemplate);
+
+      updateVersionFile.writeAsStringSync(updateVersionTemplate);
+      if (_operatingSystem == 'linux' || _operatingSystem == 'macos') {
+        await _runProcess('chmod', ['+x', updateVersionPath]);
+      }
+
       await Future<void>.delayed(const Duration(milliseconds: 500));
       progress.complete('Generated project files');
 
@@ -427,6 +450,8 @@ class InitDartCliCommand extends _InitProfileCommand {
         ..info('${styleBold.wrap('Generated files:')}')
         ..info('  ${lightCyan.wrap('✓')} Makefile')
         ..info('  ${lightCyan.wrap('✓')} ${packageJsonPlan.summary}')
+        ..info('  ${lightCyan.wrap('✓')} .releaserc.json')
+        ..info('  ${lightCyan.wrap('✓')} scripts/update_version.sh')
         ..info('')
         ..info('${styleBold.wrap('Next steps:')}')
         ..info(

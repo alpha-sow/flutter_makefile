@@ -86,10 +86,9 @@ Generates `Makefile`, `.releaserc.json`, and `scripts/update_version.sh`, and en
 
 #### `flutter_makefile init dart_cli`
 
-Generates `Makefile` and ensures `package.json` defines the `release` and `release:dry` scripts for a pure Dart CLI project:
+Generates `Makefile`, `.releaserc.json`, `scripts/update_version.sh`, and ensures `package.json` defines the `release` and `release:dry` scripts for a pure Dart CLI project:
 - When `package.json` is absent, generates it with the `release` and `release:dry` scripts and `semantic-release` devDependencies (run `make npm-install` to install them).
 - When `package.json` already exists, adds only the missing `release` / `release:dry` keys under `scripts` (creating `scripts` if absent) and preserves all other fields and custom scripts, even with `--force`.
-- Does not create or overwrite `.releaserc.json` or `scripts/update_version.sh`.
 
 **Generated Makefile includes:**
 - `make help` - List available targets
@@ -108,7 +107,7 @@ Generates `Makefile` and ensures `package.json` defines the `release` and `relea
 - `make deploy` - Publish package to pub.dev (`dart pub publish`)
 
 > Note: `make release` and `make release-dry` require `semantic-release` to be installed and configured (run `make npm-install` when `package.json` was generated) and an authenticated `gh` CLI for `GITHUB_TOKEN`.
-> To migrate an existing `dart_cli` project, run `flutter_makefile init dart_cli --force` with the same `--app-name` / `--output` options: missing `release` / `release:dry` scripts are added to `package.json` without overwriting existing fields or custom scripts, **but `--force` overwrites `Makefile`** (preserve any custom `Makefile` edits beforehand).
+> To migrate an existing `dart_cli` project, run `flutter_makefile init dart_cli --force` with the same `--app-name` / `--output` options: missing `release` / `release:dry` scripts are added to `package.json` without overwriting existing fields or custom scripts, **but `--force` overwrites `Makefile`, `.releaserc.json`, and `scripts/update_version.sh`** (preserve any custom edits beforehand).
 
 **Options (available on both subcommands):**
 - `--output, -o` - Specify output directory (default: current directory)
