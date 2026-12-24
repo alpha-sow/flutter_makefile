@@ -1,3 +1,10 @@
+## [2.0.2](https://github.com/alpha-sow/flutter_makefile/compare/v2.0.1...v2.0.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **release:** keep the CLI version in sync with the package ([c017b1a](https://github.com/alpha-sow/flutter_makefile/commit/c017b1a8b57cab16f9fe75a9d4301da21d7cbb20))
+
 ## [2.0.1](https://github.com/alpha-sow/flutter_makefile/compare/v2.0.0...v2.0.1) (2026-12-24)
 
 
