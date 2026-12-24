@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:args/command_runner.dart';
 import 'package:flutter_makefile/src/command_runner.dart';
 import 'package:flutter_makefile/src/commands/init_command.dart';
 import 'package:flutter_makefile/src/version.dart';
@@ -113,6 +114,13 @@ void main() {
         expect(output, contains('flutter_app'));
         expect(output, contains('dart_cli'));
         expect(tempDir.listSync(), isEmpty);
+      });
+
+      test('prints subcommand usage on init flutter_app --help', () async {
+        final result = await runner.run(['init', 'flutter_app', '--help']);
+
+        expect(result, equals(ExitCode.success.code));
+        expect(infoLogs.join('\n'), contains('--output'));
       });
     });
 
@@ -230,6 +238,37 @@ void main() {
 
         expect(result, equals(ExitCode.success.code));
         expect(makefileFile.readAsStringSync(), contains('FLUTTER ?= flutter'));
+      });
+
+      test('creates output directory when it does not exist', () async {
+        final nestedDir = path.join(tempDir.path, 'nested', 'flutter');
+
+        final result = await runner.run([
+          'init',
+          'flutter_app',
+          '-o',
+          nestedDir,
+        ]);
+
+        expect(result, equals(ExitCode.success.code));
+        expect(File(path.join(nestedDir, 'Makefile')).existsSync(), isTrue);
+      });
+
+      test('returns software error when file creation fails', () async {
+        final blocker = File(path.join(tempDir.path, 'blocker'))
+          ..writeAsStringSync('not a directory');
+
+        final result = await runner.run([
+          'init',
+          'flutter_app',
+          '-o',
+          blocker.path,
+        ]);
+
+        expect(result, equals(ExitCode.software.code));
+        verify(
+          () => logger.err(any(that: contains('Failed to create files:'))),
+        ).called(1);
       });
     });
 
@@ -416,6 +455,75 @@ void main() {
         expect(releaserc.readAsStringSync(), equals('{"keep": true}'));
         expect(updateVersion.readAsStringSync(), equals('# keep'));
       });
+
+      test('creates output directory when it does not exist', () async {
+        final nestedDir = path.join(tempDir.path, 'nested', 'cli');
+
+        final result = await runner.run(['init', 'dart_cli', '-o', nestedDir]);
+
+        expect(result, equals(ExitCode.success.code));
+        expect(File(path.join(nestedDir, 'Makefile')).existsSync(), isTrue);
+      });
+
+      test('returns software error when file creation fails', () async {
+        final blocker = File(path.join(tempDir.path, 'blocker'))
+          ..writeAsStringSync('not a directory');
+
+        final result = await runner.run([
+          'init',
+          'dart_cli',
+          '-o',
+          blocker.path,
+        ]);
+
+        expect(result, equals(ExitCode.software.code));
+        verify(
+          () => logger.err(any(that: contains('Failed to create files:'))),
+        ).called(1);
+      });
+    });
+
+    group('make installation warning', () {
+      for (final entry in {
+        'macos': 'xcode-select --install',
+        'linux': 'sudo apt-get install build-essential',
+        'windows': 'choco install make',
+        'fuchsia': 'Please install make using your system package manager',
+      }.entries) {
+        test(
+          'warns with ${entry.key} instructions when make is missing',
+          () async {
+            final warnLogs = <String>[];
+            when(() => logger.warn(any())).thenAnswer((invocation) {
+              final message = invocation.positionalArguments.first as String?;
+              if (message != null) warnLogs.add(message);
+            });
+
+            final commandRunner = CommandRunner<int>('test', 'test')
+              ..addCommand(
+                InitDartCliCommand(
+                  logger: logger,
+                  operatingSystem: entry.key,
+                  runProcess: (_, _) async {
+                    if (entry.key == 'macos') {
+                      throw const ProcessException('make', ['--version']);
+                    }
+                    return ProcessResult(0, 1, '', 'not found');
+                  },
+                ),
+              );
+
+            final result = await commandRunner.run([
+              'dart_cli',
+              '-o',
+              tempDir.path,
+            ]);
+
+            expect(result, equals(ExitCode.success.code));
+            expect(warnLogs.join('\n'), contains(entry.value));
+          },
+        );
+      }
     });
   });
 }

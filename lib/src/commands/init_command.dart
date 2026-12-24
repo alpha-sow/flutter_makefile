@@ -35,7 +35,13 @@ class InitCommand extends Command<int> {
 }
 
 abstract class _InitProfileCommand extends Command<int> {
-  _InitProfileCommand({required this._logger, required String appNameHelp}) {
+  _InitProfileCommand({
+    required this._logger,
+    required String appNameHelp,
+    Future<ProcessResult> Function(String, List<String>)? runProcess,
+    String? operatingSystem,
+  }) : _runProcess = runProcess ?? Process.run,
+       _operatingSystem = operatingSystem ?? Platform.operatingSystem {
     argParser
       ..addOption(
         'output',
@@ -58,6 +64,8 @@ abstract class _InitProfileCommand extends Command<int> {
   }
 
   final Logger _logger;
+  final Future<ProcessResult> Function(String, List<String>) _runProcess;
+  final String _operatingSystem;
 
   String get outputDir => argResults?['output'] as String? ?? '.';
   String get appName => argResults?['app-name'] as String? ?? 'app';
@@ -84,7 +92,7 @@ abstract class _InitProfileCommand extends Command<int> {
   /// Vérifie si make est installé sur le système.
   Future<void> _checkMakeInstallation() async {
     try {
-      final result = await Process.run('make', ['--version']);
+      final result = await _runProcess('make', ['--version']);
       if (result.exitCode == 0) {
         _logger.detail('make is installed');
         return;
@@ -99,34 +107,35 @@ abstract class _InitProfileCommand extends Command<int> {
       ..warn('')
       ..warn('${styleBold.wrap('Installation instructions:')}');
 
-    if (Platform.isMacOS) {
-      _logger
-        ..warn('  macOS: Install Xcode Command Line Tools')
-        ..warn('  ${lightCyan.wrap('xcode-select --install')}')
-        ..warn('')
-        ..warn('  Or install via Homebrew:')
-        ..warn('  ${lightCyan.wrap('brew install make')}');
-    } else if (Platform.isLinux) {
-      _logger
-        ..warn('  Ubuntu/Debian:')
-        ..warn('  ${lightCyan.wrap('sudo apt-get install build-essential')}')
-        ..warn('')
-        ..warn('  Fedora/RHEL:')
-        ..warn('  ${lightCyan.wrap('sudo dnf install make')}')
-        ..warn('')
-        ..warn('  Arch Linux:')
-        ..warn('  ${lightCyan.wrap('sudo pacman -S make')}');
-    } else if (Platform.isWindows) {
-      _logger
-        ..warn('  Windows: Install via Chocolatey')
-        ..warn('  ${lightCyan.wrap('choco install make')}')
-        ..warn('')
-        ..warn('  Or install via Scoop:')
-        ..warn('  ${lightCyan.wrap('scoop install make')}')
-        ..warn('')
-        ..warn('  Or use WSL (Windows Subsystem for Linux)');
-    } else {
-      _logger.warn('  Please install make using your system package manager');
+    switch (_operatingSystem) {
+      case 'macos':
+        _logger
+          ..warn('  macOS: Install Xcode Command Line Tools')
+          ..warn('  ${lightCyan.wrap('xcode-select --install')}')
+          ..warn('')
+          ..warn('  Or install via Homebrew:')
+          ..warn('  ${lightCyan.wrap('brew install make')}');
+      case 'linux':
+        _logger
+          ..warn('  Ubuntu/Debian:')
+          ..warn('  ${lightCyan.wrap('sudo apt-get install build-essential')}')
+          ..warn('')
+          ..warn('  Fedora/RHEL:')
+          ..warn('  ${lightCyan.wrap('sudo dnf install make')}')
+          ..warn('')
+          ..warn('  Arch Linux:')
+          ..warn('  ${lightCyan.wrap('sudo pacman -S make')}');
+      case 'windows':
+        _logger
+          ..warn('  Windows: Install via Chocolatey')
+          ..warn('  ${lightCyan.wrap('choco install make')}')
+          ..warn('')
+          ..warn('  Or install via Scoop:')
+          ..warn('  ${lightCyan.wrap('scoop install make')}')
+          ..warn('')
+          ..warn('  Or use WSL (Windows Subsystem for Linux)');
+      default:
+        _logger.warn('  Please install make using your system package manager');
     }
 
     _logger.warn('');
@@ -140,8 +149,11 @@ abstract class _InitProfileCommand extends Command<int> {
 /// {@endtemplate}
 class InitFlutterAppCommand extends _InitProfileCommand {
   /// {@macro init_flutter_app_command}
-  InitFlutterAppCommand({required super.logger})
-    : super(appNameHelp: 'App name for package.json');
+  InitFlutterAppCommand({
+    required super.logger,
+    super.runProcess,
+    super.operatingSystem,
+  }) : super(appNameHelp: 'App name for package.json');
 
   @override
   String get name => 'flutter_app';
@@ -198,8 +210,8 @@ class InitFlutterAppCommand extends _InitProfileCommand {
       releasercFile.writeAsStringSync(releasercTemplate);
 
       updateVersionFile.writeAsStringSync(updateVersionTemplate);
-      if (Platform.isLinux || Platform.isMacOS) {
-        await Process.run('chmod', ['+x', updateVersionPath]);
+      if (_operatingSystem == 'linux' || _operatingSystem == 'macos') {
+        await _runProcess('chmod', ['+x', updateVersionPath]);
       }
 
       await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -249,10 +261,13 @@ class InitFlutterAppCommand extends _InitProfileCommand {
 /// {@endtemplate}
 class InitDartCliCommand extends _InitProfileCommand {
   /// {@macro init_dart_cli_command}
-  InitDartCliCommand({required super.logger})
-    : super(
-        appNameHelp: 'Dart package/entrypoint name for bin/<app-name>.dart',
-      );
+  InitDartCliCommand({
+    required super.logger,
+    super.runProcess,
+    super.operatingSystem,
+  }) : super(
+         appNameHelp: 'Dart package/entrypoint name for bin/<app-name>.dart',
+       );
 
   // Nom de package/point d'entrée Dart valide sans métacaractères Make/shell.
   static final _dartNamePattern = RegExp(r'^[a-z][a-z0-9_]*$');
