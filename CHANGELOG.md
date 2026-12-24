@@ -1,3 +1,10 @@
+# [2.1.0](https://github.com/alpha-sow/flutter_makefile/compare/v2.0.2...v2.1.0) (2026-12-24)
+
+
+### Features
+
+* **init:** generate release files for Dart CLI projects ([58015d8](https://github.com/alpha-sow/flutter_makefile/commit/58015d8fe94d0f53469d337ea3e1a3a026515bce))
+
 ## [2.0.2](https://github.com/alpha-sow/flutter_makefile/compare/v2.0.1...v2.0.2) (2026-12-24)
 
 
